@@ -16,19 +16,20 @@ const schedule = [
       ["1:30 PM – 2:30 PM", "Session 2 (Quantum Hardware)", ""],
       ["2:30 PM – 2:50 PM", "Brain Bytes Quiz – Round 2", ""],
       ["2:40 PM – 3:40 PM", "Guidance Session for Software Installation", ""],
-      ["3:50 PM – 4:10 PM", "Brain Bytes Quiz – Round 3 & Leaderboard", ""],
     ],
   },
   {
     day: "Day 2", title: "Hands-On Workshop", date: "11th December 2026",
     items: [
       ["9:00 AM – 9:15 AM", "Speaker Introduction & Session Overview", ""],
-      ["9:15 AM – 10:45 AM", "Hands-On Workshop – Part 1", ""],
-      ["11:00 AM – 12:30 PM", "Hands-On Workshop – Part 2", ""],
-      ["12:30 PM – 1:30 PM", "Lunch Break", ""],
-      ["1:30 PM – 3:00 PM", "Hands-On Workshop – Part 3", ""],
-      ["3:15 PM – 4:45 PM", "Hands-On Workshop – Part 4", ""],
-      ["4:45 PM – 5:00 PM", "Day 2 Wrap-Up", ""],
+      ["9:15 AM – 10:30 AM", "Hands-On Workshop – Part 1", ""],
+      ["10:30 AM – 10:45 AM", "Tea Break", ""],
+      ["10:45 AM – 12:00 PM", "Hands-On Workshop – Part 2", ""],
+      ["12:00 PM – 1:00 PM", "Lunch Break", ""],
+      ["1:00 PM – 2:15 PM", "Hands-On Workshop – Part 3", ""],
+      ["2:15 PM – 2:30 PM", "Tea Break", ""],
+      ["2:30 PM – 3:45 PM", "Hands-On Workshop – Part 4", ""],
+      ["3:45 PM – 4:00 PM", "Day 2 Wrap-Up", ""],
     ],
   },
   {
@@ -51,6 +52,7 @@ const speakers = [
     name: "Debarthi Pal",
     org: "IBM",
     role: "Research Engineer, IBM Quantum, Bengaluru",
+    img: "/assets/Speakers/debarthi-pal.jpg",
     points: [
       "Research Engineer at IBM Quantum, Bengaluru, working on quantum error mitigation, error correction and quantum algorithms.",
       "M.Tech in Quantum Technology from IISc Bangalore, with a Master's in Physics from JNU and a Bachelor's in Physics from the University of Delhi.",
@@ -61,6 +63,7 @@ const speakers = [
     name: "Prof. Madhu Thalakulam",
     org: "IISER Thiruvananthapuram",
     role: "Associate Professor, School of Physics",
+    img: "/assets/Speakers/madhu-thalakulam.jpg",
     points: [
       "Associate Professor, School of Physics, and head of the Quantum Transport (QTran) Lab.",
       "Ph.D. from Rice University, with postdoc work at Wisconsin–Madison and Sandia National Labs.",
@@ -68,7 +71,7 @@ const speakers = [
     ],
   },
 ];
-const faqs = [["Who can attend?", "Everyone is welcome — students, researchers, makers, and curious minds from all disciplines."], ["Is there a fee?", "The event is free to attend. Registration is required as places are limited."], ["Do I need a laptop?", "A laptop is recommended for the hands-on labs and Quantum Sprint."], ["Is Accomodation Provided?", "Please check the registration form for the latest accommodation information."], ["Will certificates be provided?", "Participants who complete the festival activities will receive certificates."]];
+const faqs = [["Is there a fee?", "The event is free to attend. Registration is required as places are limited."], ["Do I need a laptop?", "A laptop is recommended for the hands-on labs and Quantum Sprint."], ["Will certificates be provided?", "Participants who complete the festival activities will receive certificates."]];
 
 const REGISTER_URL = "https://docs.google.com/forms/d/e/1FAIpQLScb8rGKS2U4LgRZAKylQnXEyMghtRkkmn0TU73tUoP_Z9fS1Q/viewform?usp=publish-editor";
 
@@ -105,13 +108,13 @@ function App() {
 
       <section className="schedule section" id="schedule" data-testid="schedule-section"><div className="section-kicker">02 <span>THE PROGRAM</span></div><div className="section-heading-row"><h2 data-testid="schedule-heading">Event<br /><span>schedule.</span></h2><p>Three days of lectures, hands-on workshops, and a hackathon. This is an in-person event held at Amrita Vishwa Vidyapeetham, Amritapuri Campus. Attendance requires physical presence at the venue.</p></div><div className="day-grid">{schedule.map((day) => <article className="day-card" key={day.day} data-testid={`schedule-${day.day.toLowerCase().replace(' ', '-')}`}><div className="day-top"><div><span>{day.day}</span><h3>{day.title}</h3></div><time>{day.date}</time></div><div className="schedule-list">{day.items.map(([time, title, speaker], i) => <div className="schedule-row" key={i} data-testid={`schedule-item-${day.day}-${i}`}><time>{time}</time><div><strong>{title}</strong>{speaker && <small>{speaker}</small>}</div></div>)}</div></article>)}</div></section>
 
-      <section className="people section" id="speakers" data-testid="speakers-section"><div className="section-kicker">03 <span>PEOPLE</span></div><div className="section-heading-row"><h2 data-testid="speakers-heading">Speakers<br /><span>& mentors.</span></h2><p>Industry professionals and researchers leading the technical talks, hands-on workshop, and hackathon reviews.</p></div><div className="speaker-grid">{speakers.map((s, i) => <article className="person speaker-card" key={s.name} data-testid={`speaker-card-${i}`}><div className="speaker-portrait"><img className="portrait-mark" src="/assets/Pictogram/SVG/qiskit_white.svg" alt="" /><span className="speaker-index">{String(i + 1).padStart(2, '0')}</span></div><div className="speaker-body"><p className="speaker-org">{s.org}</p><h3>{s.name}</h3><p className="speaker-role">{s.role}</p><ul className="speaker-points">{s.points.map((point, j) => <li key={j}>{point}</li>)}</ul></div></article>)}</div></section>
+      <section className="people section" id="speakers" data-testid="speakers-section"><div className="section-kicker">03 <span>PEOPLE</span></div><div className="section-heading-row"><h2 data-testid="speakers-heading">Speakers<br /><span>& mentors.</span></h2><p>Industry professionals and researchers leading the technical talks, hands-on workshop, and hackathon reviews.</p></div><div className="speaker-grid">{speakers.map((s, i) => <article className="person speaker-card" key={s.name} data-testid={`speaker-card-${i}`}><figure className="speaker-photo"><img src={s.img} alt={s.name} loading="lazy" /><span className="speaker-index">{String(i + 1).padStart(2, '0')}</span><img className="speaker-qiskit-mark" src="/assets/Pictogram/SVG/qiskit_white.svg" alt="" /></figure><div className="speaker-body"><p className="speaker-org">{s.org}</p><h3>{s.name}</h3><p className="speaker-role">{s.role}</p><ul className="speaker-points">{s.points.map((point, j) => <li key={j}>{point}</li>)}</ul></div></article>)}</div></section>
 
       <section className="faq section" id="faqs" data-testid="faq-section"><div className="section-kicker">04 <span>GOOD TO KNOW</span></div><div className="section-heading-row"><h2 data-testid="faq-heading">Frequently<br /><span>asked questions.</span></h2></div><div className="faq-list">{faqs.map(([q, a], i) => <div className={`faq-item ${openFaq === i ? 'active' : ''}`} key={q} data-testid={`faq-item-${i}`}><button onClick={() => setOpenFaq(openFaq === i ? null : i)} data-testid={`faq-question-${i}`} aria-expanded={openFaq === i}><span>{q}</span><ChevronDown size={20} /></button>{openFaq === i && <p data-testid={`faq-answer-${i}`}>{a}</p>}</div>)}</div></section>
 
       <section className="venue" data-testid="venue-section"><div className="venue-content"><div className="section-kicker">05 <span>FIND US</span></div><h2 data-testid="venue-heading">See you<br /><em>at Amritapuri.</em></h2><p data-testid="venue-address">Amrita Vishwa Vidyapeetham, Amritapuri Campus<br />Clappana P.O., Vallikavu, Kerala 690525, India</p><a className="button button-primary" href="https://maps.google.com/?q=Amrita+Vishwa+Vidyapeetham+Amritapuri" target="_blank" rel="noreferrer" data-testid="venue-map-button">Open in maps <ArrowUpRight size={17} /></a></div><div className="venue-mark">A<sup>+</sup></div></section>
     </main>
-    <footer data-testid="site-footer"><div className="footer-brand"><img src="/assets/Pictogram/SVG/qiskit_white.svg" alt="Qiskit" /><span>FALLFEST<br /><b>AMRITA</b></span></div><div><p>Celebrating a decade of quantum on the cloud</p><p className="footer-contact">Contact us: <a href="mailto:qiskitfallfestamrita@gmail.com">qiskitfallfestamrita@gmail.com</a><br />Phone No: <a href="tel:+919778260669">+91 97782 60669</a></p></div><div className="socials"><a href="https://www.instagram.com/" target="_blank" rel="noreferrer" aria-label="Instagram" data-testid="instagram-link"><Instagram size={18} /></a><a href="https://www.linkedin.com/" target="_blank" rel="noreferrer" aria-label="LinkedIn" data-testid="linkedin-link"><Linkedin size={18} /></a></div><div className="powered-by" data-testid="powered-by"><small>Powered by</small><img src="/assets/IBM_Quantum/Raster/RGB/IBM_Quantum_logotype_rev_RGB.png" alt="IBM Quantum" data-testid="ibm-quantum-footer-logo" /></div><small>© 2026 Qiskit Fall Fest · Amrita Vishwa Vidyapeetham</small></footer>
+    <footer data-testid="site-footer"><div className="footer-brand"><img src="/assets/Pictogram/SVG/qiskit_white.svg" alt="Qiskit" /><span>FALLFEST<br /><b>AMRITA</b></span></div><div><p>Celebrating a decade of quantum on the cloud</p></div><div className="socials"><a href="https://www.instagram.com/" target="_blank" rel="noreferrer" aria-label="Instagram" data-testid="instagram-link"><Instagram size={18} /></a><a href="https://www.linkedin.com/" target="_blank" rel="noreferrer" aria-label="LinkedIn" data-testid="linkedin-link"><Linkedin size={18} /></a></div><div className="powered-by" data-testid="powered-by"><small>Powered by</small><img src="/assets/IBM_Quantum/Raster/RGB/IBM_Quantum_logotype_rev_RGB.png" alt="IBM Quantum" data-testid="ibm-quantum-footer-logo" /></div><small>© 2026 Qiskit Fall Fest · Amrita Vishwa Vidyapeetham</small></footer>
   </div>;
 }
 
