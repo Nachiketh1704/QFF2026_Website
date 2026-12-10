@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, ChevronDown, Menu, X, MapPin, Linkedin, Instagram } from "lucide-react";
+import OdesseyPage from "./pages/OdesseyPage";
+import RegisterPage from "./pages/RegisterPage";
 import "./App.css";
 
 const schedule = [
@@ -73,7 +75,6 @@ const speakers = [
 ];
 const faqs = [["Is there a fee?", "The event is free to attend. Registration is required as places are limited."], ["Do I need a laptop?", "A laptop is recommended for the hands-on labs and Quantum Sprint."], ["Will certificates be provided?", "Participants who complete the festival activities will receive certificates."]];
 
-const REGISTER_URL = "https://docs.google.com/forms/d/e/1FAIpQLScb8rGKS2U4LgRZAKylQnXEyMghtRkkmn0TU73tUoP_Z9fS1Q/viewform?usp=publish-editor";
 
 function App() {
   const [openFaq, setOpenFaq] = useState(null);
@@ -82,23 +83,26 @@ function App() {
     document.title = "Qiskit Fall Fest 2026 · Amrita";
   }, []);
   const go = () => setMenuOpen(false);
+  const isOdessey = window.location.pathname === "/odessey";
+  const isRegister = window.location.pathname === "/register";
   return <div className="site-shell">
     <header className="nav-wrap" data-testid="site-navigation">
-      <a className="brand" href="#top" onClick={go} data-testid="brand-home-link"><img src="/assets/Pictogram/SVG/qiskit_white.svg" alt="Qiskit" data-testid="qiskit-logo" /><span>FALL<br /><b>FEST</b></span></a>
+      <a className="brand" href="/" onClick={go} data-testid="brand-home-link"><img src="/assets/Pictogram/SVG/qiskit_white.svg" alt="Qiskit" data-testid="qiskit-logo" /><span>FALL<br /><b>FEST</b></span></a>
       <button className="menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation" data-testid="mobile-menu-button">{menuOpen ? <X /> : <Menu />}</button>
       <nav className={menuOpen ? "nav-links open" : "nav-links"} data-testid="main-navigation">
-        {[['About', '#about'], ['Schedule', '#schedule'], ['Speakers', '#speakers'], ['FAQs', '#faqs']].map(([label, href]) => <a key={label} href={href} onClick={go} data-testid={`nav-${label.toLowerCase()}-link`}>{label}</a>)}
-        <a className="nav-register" href={REGISTER_URL} target="_blank" rel="noreferrer" data-testid="nav-register-link">Register <ArrowUpRight size={15} /></a>
+        {[['About', '/#about'], ['Schedule', '/#schedule'], ['Speakers', '/#speakers'], ['FAQs', '/#faqs'], ['Odessey', '/odessey']].map(([label, href]) => <a key={label} href={href} onClick={go} data-testid={`nav-${label.toLowerCase()}-link`}>{label}</a>)}
+        <a className="nav-register" href="/register" data-testid="nav-register-link">Register <ArrowUpRight size={15} /></a>
       </nav>
     </header>
 
+    {isOdessey ? <OdesseyPage /> : isRegister ? <RegisterPage /> : (
     <main id="top">
       <section className="hero" data-testid="hero-section">
         <div className="hero-copy">
           <p className="eyebrow" data-testid="hero-eyebrow">Qiskit Fall Fest 2026<span>  ///</span><span></span> Amrita Vishwa Vidyapeetham, Amritapuri</p>
           <h1 data-testid="hero-title">Quantum<br /><em>starts here.</em></h1>
           <p className="hero-subtitle" data-testid="hero-subtitle">Celebrating a decade of quantum on the cloud.</p>
-          <div className="hero-actions"><a className="button button-primary" href={REGISTER_URL} target="_blank" rel="noreferrer" data-testid="hero-register-button">Register now <ArrowUpRight size={17} /></a><a className="button button-ghost" href="#event" data-testid="hero-event-button">View event <ArrowUpRight size={17} /></a></div>
+          <div className="hero-actions"><a className="button button-primary" href="/register" data-testid="hero-register-button">Register now <ArrowUpRight size={17} /></a><a className="button button-ghost" href="#event" data-testid="hero-event-button">View event <ArrowUpRight size={17} /></a></div>
         </div>
         <div className="hero-meta" data-testid="hero-event-meta"><div><CalendarDays size={18} /><span>10th – 12th<br /><b>December 2026</b></span></div><div><MapPin size={18} /><span>Amritapuri<br /><b>Campus, Kerala</b></span></div></div>
         <div className="hero-stamp" data-testid="hero-campus-note">IN-PERSON ONLY<br /><span>AMRITAPURI CAMPUS</span></div>
@@ -114,6 +118,7 @@ function App() {
 
       <section className="venue" data-testid="venue-section"><div className="venue-content"><div className="section-kicker">05 <span>FIND US</span></div><h2 data-testid="venue-heading">See you<br /><em>at Amritapuri.</em></h2><p data-testid="venue-address">Amrita Vishwa Vidyapeetham, Amritapuri Campus<br />Clappana P.O., Vallikavu, Kerala 690525, India</p><a className="button button-primary" href="https://maps.google.com/?q=Amrita+Vishwa+Vidyapeetham+Amritapuri" target="_blank" rel="noreferrer" data-testid="venue-map-button">Open in maps <ArrowUpRight size={17} /></a></div><div className="venue-mark">A<sup>+</sup></div></section>
     </main>
+    )}
     <footer data-testid="site-footer"><div className="footer-brand"><img src="/assets/Pictogram/SVG/qiskit_white.svg" alt="Qiskit" /><span>FALLFEST<br /><b>AMRITA</b></span></div><div><p>Celebrating a decade of quantum on the cloud</p></div><div className="socials"><a href="https://www.instagram.com/" target="_blank" rel="noreferrer" aria-label="Instagram" data-testid="instagram-link"><Instagram size={18} /></a><a href="https://www.linkedin.com/" target="_blank" rel="noreferrer" aria-label="LinkedIn" data-testid="linkedin-link"><Linkedin size={18} /></a></div><div className="powered-by" data-testid="powered-by"><small>Powered by</small><img src="/assets/IBM_Quantum/Raster/RGB/IBM_Quantum_logotype_rev_RGB.png" alt="IBM Quantum" data-testid="ibm-quantum-footer-logo" /></div><small>© 2026 Qiskit Fall Fest · Amrita Vishwa Vidyapeetham</small></footer>
   </div>;
 }
