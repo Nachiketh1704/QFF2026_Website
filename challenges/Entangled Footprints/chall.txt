@@ -1,0 +1,10 @@
+Entangled Footprints
+Category: OSINT
+
+Quinn, one of our Fall Fest volunteers, was building the intro Qiskit workshop and says they "accidentally pushed something they shouldn't have". Quinn swears everything has been deleted.
+
+We only know the handle they use everywhere: quinn-kettle-qff
+
+Some things, once entangled, can never be fully separated. Find the workshop secret.
+
+Flag format: QFF{...}

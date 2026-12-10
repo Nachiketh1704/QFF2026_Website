@@ -1,0 +1,15 @@
+The Fifth Seat
+Category: OSINT
+
+Once, the greatest physicists of the age gathered in one place to argue about the nature of reality. Someone took a photograph.
+
+Study the image and find out what you can about that meeting. Then assemble the flag from four pieces, in this order:
+
+The first word of the conference's theme
+The day of the month on which the conference began
+The number of attendees who won, or would go on to win, a Nobel Prize
+The coordinates of the venue, in decimal degrees, rounded to 2 decimal places, as latitude_longitude
+
+Some things, once entangled, can never be fully separated. Find the flag.
+
+Flag format: QFF{...}

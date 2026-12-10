@@ -1,0 +1,67 @@
+Quantum CTF
+1. The Whispering Oracle 
+At this point you all would have learnt about the Bernstein–Vazirani oracle hides one ASCII byte c at a time,with f(q) = q·c mod 2.So write the script for the algorithm and The lab was only allowed these eight queries,in this order:
+11000001 01100000 00110010 00011000
+00001101 00000110 10000011 01000000
+Each response output lists eight answers,take it from left to Right. Recover the flag.
+50 b7 5c 0d b5 fc 49 31 b9 da 3d 91 fc b7
+2. Return to Sender 
+Alice teleported a message one qubit at a time. m1 is the measurement of her message qubit and m2 of her Bell-pair half. Bob forgot every correction and measured straight away.
+Where the key bit is 0, the qubit carried the message bit in the Z basis. Where it is 1, it was in the X basis (|+⟩=0, |−⟩=1). Bob always measured in the correct basis. The key is the ASCII string ENTANGLED!!, bits read MSB first.
+char  m1  m2  bob
+ 1    a5  4d  7e
+ 2    ca  18  2a
+ 3    25  30  14
+ 4    bb  1d  2d
+ 5    6d  13  36
+ 6    2c  de  e5
+ 7    d6  23  38
+ 8    7b  2e  06
+ 9    d9  1e  6e
+10    3f  72  42
+11    1f  cb  a7
+3. Shor's Receipt 
+Someone ran Shor's algorithm on N = 10403 with a = 2 and a 27-qubit counting register, then threw away everything except three measurements:
+47686769
+10053171
+62450719
+Find the order r and the factors p < q. Flag: QFF{r_p_q}
+4. Grover's Vault
+A vault opens for one 16-bit key x = 256·h + l, where:
+• (h + l) mod 256 = 242
+• h XOR l = 140
+• (h · l) mod 256 = 13
+• h has exactly five 1-bits
+You get one shot with Grover's search over all 16-bit keys. Find the key and the number of iterations k that maximises your success probability. Flag: QFF{0xhhll_k} (lowercase hex)
+5. Simon Says 
+Simon's algorithm was run on a function with a secret 24-bit period s ≠ 0. These are the measured strings, in hex. s is three ASCII characters.
+05f80d 846bc8 127a6b f4337c 37e890 00e0c0
+a115f6 c39493 2385e3 fa2e7d 971a55 987dd5
+ceb026 89b162 3976ee a12396 5710df f6f7cc
+918610 37c5b4 8e7d6f d20aa6 357fe9
+6. Syndrome Speak 
+A spy talks by deliberately damaging a [[5,1,3]] code. Stabilizers: XZZXI, IXZZX, XIXZZ, ZXIXZ. A syndrome bit is 1 if the error anticommutes with that stabilizer (bits in the order listed).
+His codebook numbers the errors: none = 0, X1 = 1, Y1 = 2, Z1 = 3, X2 = 4, and so on up to Z5 = 15. Two errors make one ASCII byte, high half first.
+1100 0000  1010 1000  1100 1101  0101 1001  1010 0001
+7. Uncompute Me 
+Each flag byte x went through this reversible circuit, in order (8-bit register):
+1.  x ← x + 77 mod 256
+2.  x ← 45·x mod 256
+3.  rotate left by 3
+4.  x ← x XOR (x >> 1)
+5.  x ← x − 19 mod 256
+Outputs (decimal):
+165 110 137 149 126 22 69 126 72 39 39
+8. Ghost in the Fourier Basis 
+Five ASCII characters form a 40-bit integer x (big-endian). A Draper adder computed y = x + 0xC0FFEE1234 mod 2^40. We intercepted the register in the Fourier basis. Qubit k is (|0⟩ + e^{2πiφ_k}|1⟩)/√2 with φ_k = frac(y / 2^k). Our instrument rounds to two decimals.
+φ_1 … φ_40:
+0.50 0.75 0.88 0.44 0.22 0.61 0.80 0.40 0.70 0.85
+0.93 0.46 0.23 0.12 0.56 0.28 0.14 0.57 0.28 0.14
+0.07 0.54 0.27 0.13 0.07 0.03 0.02 0.51 0.25 0.63
+0.81 0.41 0.70 0.35 0.18 0.09 0.54 0.77 0.39 0.19
+9. Eve Was Bored (Medium, 300)
+A BB84 session over 188 qubits. Bases are hex bit strings, MSB first (0 = +, 1 = ×). After sifting, the first 8 bits were published as a check: 10111010. The next 80 sifted bits were used as a one-time pad.
+Alice bases: 1722c59c9800160e4214850e26d99fc48394cba3fec89cc
+Bob bases:   749eb10aa4e56447fa6cb7c1d64d2449f85c757c9d480e2
+Bob results: cf457f224051876553891d60d0b480545f916aac87301db
+Ciphertext:  86a28a1114203caa4268

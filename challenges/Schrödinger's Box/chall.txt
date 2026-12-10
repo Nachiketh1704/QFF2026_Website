@@ -1,0 +1,17 @@
+Schrödinger's Box
+Category: Pwn
+
+Our lab built a box that keeps the cat in perfect superposition. The box opens only from the inside, and the lab says observing it changes nothing.
+
+Physics says otherwise. And don't forget to calibrate your detector first. You'll want Qiskit for that.
+
+Tools: pip install pwntools qiskit qiskit-aer
+
+Flag format: QFF{...}
+
+Attachment: schrodingers_box.zip
+
+It contains:
+
+schrodingers_box, a Linux x86-64 binary
+run_locally.Dockerfile, so macOS and Windows users can run the binary in Docker

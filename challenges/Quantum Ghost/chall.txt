@@ -1,0 +1,13 @@
+Description:
+
+Lab 7 ran a three-slit experiment with a which-path marker, a rotating port switch and a delayed, twisted readout, then went quiet. What came off the bench is attached.
+
+The screen counts look like ordinary measurements, but they are not all there is to find. Somewhere in the recordings a log entry was written. Recover it.
+
+The recovered phrase is not the flag. Submit QFF{ plus the first 24 hex digits of the SHA-256 of the phrase (ASCII, no newline), then }.
+
+An optional two-slit tutorial simulator is available at the connection address. It uses its own constants and contains nothing about the evidence.
+
+Flag format: QFF{<24 hex digits>}, case-sensitive.
+
+Files: quantum_ghost.zip

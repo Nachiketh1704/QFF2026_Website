@@ -1,0 +1,17 @@
+Mishear
+
+Category: Quantum Machine Learning / Reverse Engineering
+Difficulty: Hard
+
+Description
+
+Six qubits. Sixty-four questions. One honest answer each.
+
+The weights still remember everything. The ear that feeds them does not. Something rewrote how the machine listens, and the compiler never told you what.
+
+Restore the listener. Let the healthy model speak. Hand in submission.json.
+
+Requirements
+Python 3.9 or newer (tested on 3.12)
+pip install qiskit numpy
+Runs locally on a simulator. No quantum hardware or internet needed after installation.
