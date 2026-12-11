@@ -2,22 +2,39 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Plus, Trash2 } from "lucide-react";
 
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
-const MAX_TEAM = 10;
+const MAX_TEAM = 4;
 
 const emptyMember = () => ({ name: "", email: "", phone: "" });
 
-function RegisterPage() {
+function RegisterPage({ user }) {
   useEffect(() => {
     document.title = "Register · Qiskit Fall Fest 2026";
     window.scrollTo(0, 0);
   }, []);
 
+  // Team registration requires a login — send guests to login first
+  // (they return here afterwards via ?next=/register).
+  useEffect(() => {
+    if (!user) window.location.replace("/login?next=/register");
+  }, [user]);
+
   const [form, setForm] = useState({
     teamName: "",
-    captainName: "",
-    captainEmail: "",
-    captainPhone: "",
+    captainName: user?.name || "",
+    captainEmail: user?.email || "",
+    captainPhone: user?.phone || "",
   });
+
+  // Keep captain defaults in sync if the session user loads/updates after mount
+  useEffect(() => {
+    if (!user) return;
+    setForm((f) => ({
+      ...f,
+      captainName: f.captainName || user.name || "",
+      captainEmail: f.captainEmail || user.email || "",
+      captainPhone: f.captainPhone || user.phone || "",
+    }));
+  }, [user]);
   const [members, setMembers] = useState([]);
   const [status, setStatus] = useState("idle"); // idle | submitting | success | error
   const [message, setMessage] = useState("");
@@ -59,6 +76,16 @@ function RegisterPage() {
       );
     }
   };
+
+  if (!user) {
+    return (
+      <main id="top" className="register-page" data-testid="register-page">
+        <div className="register-shell">
+          <p className="register-intro" data-testid="register-login-redirect">Redirecting to login…</p>
+        </div>
+      </main>
+    );
+  }
 
   if (status === "success" && result) {
     return (

@@ -12,6 +12,8 @@ app.use(express.json());
 const User = require("./models/User");
 const Team = require("./models/Team");
 const Registration = require("./models/Registration");
+const ScoreEvent = require("./models/ScoreEvent");
+const { hashPassword, verifyPassword, signToken, requireAuth } = require("./auth");
 require("./models/Challenge");
 require("./models/TeamChallenge");
 
@@ -42,7 +44,7 @@ app.post("/api/teams", async (req, res) => {
 
 // Users / Registration -------------------------------------------------------
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_TEAM_SIZE = 10; // including captain
+const MAX_TEAM_SIZE = 4; // including captain
 
 const genId = (prefix) =>
   `${prefix}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -55,7 +57,7 @@ function phoneDigits(value) {
 }
 
 app.post("/api/register", async (req, res) => {
-  const created = { registration: null, team: null, users: [] };
+  const created = { registration: null, team: null, users: [], linkedUsers: [] };
   try {
     const body = req.body || {};
     const teamName = String(body.teamName || "").trim();
@@ -130,30 +132,30 @@ app.post("/api/register", async (req, res) => {
       registrationId,
     });
 
-    const captain = await User.create({
-      userId: genId("USR"),
-      name: captainName,
-      email: captainEmail,
-      phone: captainPhone,
-      role: "captain",
-      teamId,
-      registrationId,
-    });
-    created.users.push(captain);
+    // Participants may already have login accounts (same email): link those
+    // accounts to this team instead of failing on the unique-email index.
+    const findOrCreateParticipant = async ({ name, email, phone, role }) => {
+      const existing = await User.findOne({ email });
+      if (existing) {
+        created.linkedUsers.push({ user: existing, teamId: existing.teamId, registrationId: existing.registrationId, role: existing.role });
+        existing.teamId = teamId;
+        existing.registrationId = registrationId;
+        existing.role = role;
+        if (phone && !existing.phone) existing.phone = phone;
+        await existing.save();
+        return existing;
+      }
+      const u = await User.create({ userId: genId("USR"), name, email, phone: phone || undefined, role, teamId, registrationId });
+      created.users.push(u);
+      return u;
+    };
+
+    const captain = await findOrCreateParticipant({ name: captainName, email: captainEmail, phone: captainPhone, role: "captain" });
     created.team.ownerUserId = captain.userId;
     await created.team.save();
 
     for (const m of members) {
-      const u = await User.create({
-        userId: genId("USR"),
-        name: m.name,
-        email: m.email,
-        phone: m.phone || undefined,
-        role: "member",
-        teamId,
-        registrationId,
-      });
-      created.users.push(u);
+      await findOrCreateParticipant({ name: m.name, email: m.email, phone: m.phone, role: "member" });
     }
 
     return res.status(201).json({
@@ -170,6 +172,12 @@ app.post("/api/register", async (req, res) => {
       if (created.registration) await Registration.deleteOne({ _id: created.registration._id });
       if (created.team) await Team.deleteOne({ _id: created.team._id });
       if (created.users.length) await User.deleteMany({ _id: { $in: created.users.map((u) => u._id) } });
+      for (const linked of created.linkedUsers || []) {
+        linked.user.teamId = linked.teamId;
+        linked.user.registrationId = linked.registrationId;
+        linked.user.role = linked.role;
+        await linked.user.save();
+      }
     } catch (_) { /* best effort */ }
     if (e && e.code === 11000) {
       return res.status(409).json({ error: "This team name or email is already registered." });
@@ -204,19 +212,402 @@ app.get("/api/registrations/:registrationId", async (req, res) => {
   }
 });
 
-// Challenges
-app.get("/api/challenges", async (req, res) => {
+// --- Participant accounts (signup / login) ----------------------------------
+// Individual participants log in to view challenges and submit flags.
+// Team registration (/api/register) creates password-less User records for
+// captain/members; signing up with that same email claims the account
+// (sets a password) while keeping the team link.
+
+const publicUser = (u) =>
+  u && {
+    userId: u.userId,
+    name: u.name,
+    email: u.email,
+    phone: u.phone || null,
+    role: u.role,
+    teamId: u.teamId || null,
+    registrationId: u.registrationId || null,
+  };
+
+const issueAuth = (res, status, user, message) =>
+  res.status(status).json({ message, token: signToken({ sub: user.userId, email: user.email, name: user.name, role: user.role, teamId: user.teamId || null }), user: publicUser(user) });
+
+app.post("/api/auth/signup", async (req, res) => {
   try {
-    const challenges = await mongoose.model("Challenge").find({ status: "active" });
-    res.json(challenges);
+    const name = String(req.body?.name || "").trim();
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+    if (!name) return res.status(400).json({ error: "Your name is required." });
+    if (!email || !EMAIL_RE.test(email)) return res.status(400).json({ error: "A valid email is required." });
+    if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters." });
+
+    const existing = await User.findOne({ email });
+    if (existing && existing.passwordHash) {
+      return res.status(409).json({ error: "An account with this email already exists. Please log in." });
+    }
+    const passwordHash = await hashPassword(password);
+    if (existing) {
+      // Claim the team-registered participant account
+      existing.passwordHash = passwordHash;
+      await existing.save();
+      return issueAuth(res, 200, existing.toObject(), `Welcome back, ${existing.name}. Your account is now linked to your team.`);
+    }
+    const user = await User.create({
+      userId: genId("USR"),
+      name,
+      email,
+      passwordHash,
+      role: "user",
+      teamId: null,
+    });
+    return issueAuth(res, 201, user.toObject(), `Account created. Welcome, ${name}.`);
+  } catch (e) {
+    if (e && e.code === 11000) return res.status(409).json({ error: "An account with this email already exists. Please log in." });
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+    if (!email || !password) return res.status(400).json({ error: "Email and password are required." });
+    const user = await User.findOne({ email });
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+      return res.status(401).json({ error: "Invalid email or password." });
+    }
+    return issueAuth(res, 200, user.toObject(), `Welcome back, ${user.name}.`);
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+app.get("/api/auth/me", requireAuth, async (req, res) => {
+  try {
+    const user = await User.findOne({ userId: req.user.sub }).lean();
+    if (!user) return res.status(401).json({ error: "Account not found. Please log in again." });
+    res.json({ user: publicUser(user) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
-// TeamChallenge: list submissions for a team
-app.get("/api/team-challenges/:teamId", async (req, res) => {
+// Leaderboard: teams ranked by total points (earliest reached wins ties are
+// broken by registration order here; solve-time tie-break added with scoring)
+app.get("/api/leaderboard", async (req, res) => {
   try {
+    const teams = await Team.find({ status: "active" })
+      .select("teamId name memberCount totalPoints createdAt")
+      .lean();
+    const solvedCounts = await mongoose
+      .model("TeamChallenge")
+      .aggregate([
+        { $match: { status: "solved" } },
+        { $group: { _id: "$teamId", count: { $sum: 1 } } },
+        { $project: { _id: 0, teamId: "$_id", count: 1 } },
+      ]);
+    const solvesByTeam = new Map(solvedCounts.map((s) => [s.teamId, s.count]));
+
+    const entries = teams
+      .map((t) => ({
+        rank: 0,
+        teamId: t.teamId,
+        teamName: t.name,
+        memberCount: t.memberCount || 1,
+        points: t.totalPoints || 0,
+        solves: solvesByTeam.get(t.teamId) || 0,
+        registeredAt: t.createdAt,
+      }))
+      .sort((a, b) => b.points - a.points || new Date(a.registeredAt) - new Date(b.registeredAt))
+      .map((e, i) => ({ ...e, rank: i + 1 }));
+
+    res.json({ count: entries.length, leaderboard: entries });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Points-vs-time history for the Odessey graph.
+// Returns, for the top teams (default 10, ?limit=1..25), every score event
+// in chronological order so the frontend can plot cumulative points over time.
+// Teams with points but no recorded events (e.g. manually seeded totals)
+// get one synthetic event at registration time so they still appear.
+app.get("/api/leaderboard/history", async (req, res) => {
+  try {
+    const limit = Math.min(25, Math.max(1, parseInt(req.query.limit, 10) || 10));
+
+    const teams = await Team.find({ status: "active" })
+      .select("teamId name memberCount totalPoints createdAt")
+      .lean();
+    const ranked = teams
+      .map((t) => ({
+        teamId: t.teamId,
+        teamName: t.name,
+        points: t.totalPoints || 0,
+        registeredAt: t.createdAt,
+      }))
+      .sort((a, b) => b.points - a.points || new Date(a.registeredAt) - new Date(b.registeredAt))
+      .map((e, i) => ({ ...e, rank: i + 1 }));
+
+    const events = await ScoreEvent.find({})
+      .select("teamId teamName deltaPoints totalPoints occurredAt")
+      .sort({ occurredAt: 1 })
+      .lean();
+    const eventsByTeam = new Map();
+    for (const ev of events) {
+      if (!eventsByTeam.has(ev.teamId)) eventsByTeam.set(ev.teamId, []);
+      eventsByTeam.get(ev.teamId).push({
+        occurredAt: ev.occurredAt,
+        deltaPoints: ev.deltaPoints,
+        totalPoints: ev.totalPoints,
+      });
+    }
+
+    const series = [];
+    for (const t of ranked) {
+      let teamEvents = eventsByTeam.get(t.teamId) || [];
+      if (!teamEvents.length && t.points > 0) {
+        teamEvents = [{ occurredAt: t.registeredAt, deltaPoints: t.points, totalPoints: t.points }];
+      }
+      if (!teamEvents.length && t.points === 0) continue;
+      series.push({ ...t, events: teamEvents });
+      if (series.length >= limit) break;
+    }
+
+    const allTimes = series.flatMap((s) => s.events.map((e) => new Date(e.occurredAt).getTime()));
+    res.json({
+      count: series.length,
+      minTime: allTimes.length ? new Date(Math.min(...allTimes)).toISOString() : null,
+      maxTime: allTimes.length ? new Date(Math.max(...allTimes)).toISOString() : null,
+      teams: series.map((s) => ({
+        rank: s.rank,
+        teamId: s.teamId,
+        teamName: s.teamName,
+        points: s.points,
+        events: s.events.map((e) => ({
+          occurredAt: new Date(e.occurredAt).toISOString(),
+          deltaPoints: e.deltaPoints,
+          totalPoints: e.totalPoints,
+        })),
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Team dashboard: the logged-in participant's team, its members, per-member
+// contributions, and every challenge's completion status (incl. who solved it).
+app.get("/api/team-dashboard", requireAuth, async (req, res) => {
+  try {
+    const me = { userId: req.user.sub, name: req.user.name, email: req.user.email, phone: req.user.phone || null, role: req.user.role, teamId: req.user.teamId };
+    if (!req.user.teamId) return res.json({ user: me, team: null });
+
+    const team = await Team.findOne({ teamId: req.user.teamId }).lean();
+    if (!team) return res.json({ user: me, team: null });
+
+    const ranked = await Team.find({ status: "active" }).select("teamId totalPoints createdAt").lean();
+    ranked.sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0) || new Date(a.createdAt) - new Date(b.createdAt));
+    const rank = ranked.findIndex((t) => t.teamId === team.teamId) + 1;
+
+    const memberDocs = await User.find({ teamId: team.teamId }).lean();
+    const solvedTCs = await mongoose.model("TeamChallenge").find({ teamId: team.teamId, status: "solved" }).lean();
+    const tcByChallenge = new Map(solvedTCs.map((tc) => [String(tc.challengeId), tc]));
+    const byMember = new Map();
+    for (const tc of solvedTCs) {
+      const key = tc.solvedByUserId || "unknown";
+      const agg = byMember.get(key) || { solves: 0, points: 0 };
+      agg.solves += 1;
+      agg.points += tc.pointsAwarded || 0;
+      byMember.set(key, agg);
+    }
+    const members = memberDocs
+      .map((m) => ({
+        userId: m.userId,
+        name: m.name,
+        email: m.email,
+        role: m.role,
+        solves: byMember.get(m.userId)?.solves || 0,
+        points: byMember.get(m.userId)?.points || 0,
+      }))
+      .sort((a, b) => (a.role === "captain" ? -1 : b.role === "captain" ? 1 : a.name.localeCompare(b.name)));
+
+    const challengeDocs = await mongoose.model("Challenge").find({ status: "active" }).sort({ basePoints: 1 }).lean();
+    const challenges = challengeDocs.map((c) => {
+      const tc = tcByChallenge.get(String(c._id));
+      return {
+        id: String(c._id),
+        challengeId: c.challengeId,
+        title: c.title,
+        category: c.category || "",
+        tier: c.tier,
+        basePoints: c.basePoints,
+        solved: Boolean(tc),
+        pointsAwarded: tc ? tc.pointsAwarded : 0,
+        solvedByName: tc ? tc.solvedByName || null : null,
+        solvedAt: tc ? tc.solvedAt : null,
+        firstBlood: tc ? Boolean(tc.firstBlood) : false,
+      };
+    });
+
+    const solvedCount = challenges.filter((c) => c.solved).length;
+    return res.json({
+      user: me,
+      team: {
+        teamId: team.teamId,
+        name: team.name,
+        memberCount: team.memberCount || members.length,
+        totalPoints: team.totalPoints || 0,
+        createdAt: team.createdAt,
+        registrationId: team.registrationId || null,
+      },
+      rank: rank || null,
+      stats: {
+        totalPoints: team.totalPoints || 0,
+        solvedCount,
+        totalChallenges: challenges.length,
+        completionPercent: challenges.length ? Math.round((solvedCount / challenges.length) * 100) : 0,
+        firstBloods: challenges.filter((c) => c.firstBlood).length,
+      },
+      members,
+      challenges,
+    });
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+// Challenges (participants only: login required to view and submit)
+const subjectKeyFor = (user) => user.teamId || `USER:${user.sub}`;
+
+app.get("/api/challenges", requireAuth, async (req, res) => {
+  try {
+    const challenges = await mongoose.model("Challenge").find({ status: "active" }).sort({ basePoints: 1 }).lean();
+    const solved = await mongoose
+      .model("TeamChallenge")
+      .find({ teamId: subjectKeyFor(req.user), status: "solved" })
+      .lean();
+    const solvedByChallenge = new Map(solved.map((tc) => [String(tc.challengeId), tc]));
+    res.json({
+      count: challenges.length,
+      challenges: challenges.map((c) => {
+        const tc = solvedByChallenge.get(String(c._id));
+        return {
+          id: String(c._id),
+          challengeId: c.challengeId,
+          title: c.title,
+          description: c.description || "",
+          category: c.category || "",
+          tier: c.tier,
+          basePoints: c.basePoints,
+          firstBloodBonus: c.firstBloodBonus || 0,
+          solved: Boolean(tc),
+          pointsAwarded: tc ? tc.pointsAwarded : 0,
+          solvedAt: tc ? tc.solvedAt : null,
+        };
+      }),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Submit a flag for a challenge. Points go to the participant's team when
+// they belong to one (captain/member via team registration); solo accounts
+// are tracked individually until they are part of a team.
+app.post("/api/challenges/:challengeId/submit", requireAuth, async (req, res) => {
+  try {
+    const param = req.params.challengeId;
+    const query = { status: "active" };
+    if (/^[a-f\d]{24}$/i.test(param)) query.$or = [{ _id: param }, { challengeId: param }];
+    else query.challengeId = param;
+    const challenge = await mongoose.model("Challenge").findOne(query).select("+flagHash");
+    if (!challenge) return res.status(404).json({ error: "Challenge not found." });
+    if (!challenge.flagHash) return res.status(503).json({ error: "This challenge is not configured yet." });
+
+    const now = new Date();
+    if (challenge.startDate && now < new Date(challenge.startDate)) return res.status(403).json({ error: "This challenge has not opened yet." });
+    if (challenge.endDate && now > new Date(challenge.endDate)) return res.status(403).json({ error: "This challenge has ended." });
+
+    const flag = String(req.body?.flag || req.body?.answer || "").trim();
+    if (!flag) return res.status(400).json({ error: "Enter a flag to submit." });
+
+    const TeamChallenge = mongoose.model("TeamChallenge");
+    const subjectKey = subjectKeyFor(req.user);
+    const challengeKey = String(challenge._id);
+    let tc = await TeamChallenge.findOne({ teamId: subjectKey, challengeId: challengeKey });
+    if (tc && tc.status === "solved") {
+      return res.status(400).json({ error: "You have already solved this challenge.", correct: true, alreadySolved: true, pointsAwarded: tc.pointsAwarded });
+    }
+    if (!tc) tc = new TeamChallenge({ teamId: subjectKey, challengeId: challengeKey });
+
+    const digest = crypto.createHash("sha256").update(flag).digest("hex");
+    const a = Buffer.from(digest);
+    const b = Buffer.from(challenge.flagHash);
+    const correct = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+    tc.attempts = (tc.attempts || 0) + 1;
+    tc.lastAttemptAt = now;
+    if (!correct) {
+      tc.status = "failed";
+      await tc.save();
+      return res.json({ correct: false, error: "Incorrect flag. Try again." });
+    }
+
+    const firstBlood = (await TeamChallenge.countDocuments({ challengeId: challengeKey, status: "solved" })) === 0;
+    const hoursSinceStart = challenge.startDate ? (now - new Date(challenge.startDate)) / 3600000 : 999;
+    const speedBonus = hoursSinceStart <= 24 ? Math.round(challenge.basePoints * 0.2) : hoursSinceStart <= 48 ? Math.round(challenge.basePoints * 0.1) : 0;
+    const firstBloodBonus = firstBlood ? challenge.firstBloodBonus || 0 : 0;
+    const pointsAwarded = challenge.basePoints + firstBloodBonus + speedBonus;
+
+    tc.status = "solved";
+    tc.solvedAt = now;
+    tc.pointsAwarded = pointsAwarded;
+    tc.speedBonus = speedBonus;
+    tc.firstBlood = firstBlood;
+    tc.solvedByUserId = req.user.sub;
+    tc.solvedByName = req.user.name;
+    await tc.save();
+
+    let teamTotalPoints = null;
+    if (req.user.teamId) {
+      const team = await Team.findOne({ teamId: req.user.teamId });
+      if (team) {
+        team.totalPoints = (team.totalPoints || 0) + pointsAwarded;
+        teamTotalPoints = team.totalPoints;
+        await team.save();
+        await ScoreEvent.create({
+          teamId: team.teamId,
+          teamName: team.name,
+          deltaPoints: pointsAwarded,
+          totalPoints: teamTotalPoints,
+          reason: firstBlood ? "first-blood-bonus" : "solve",
+          challengeId: challengeKey,
+          occurredAt: now,
+        });
+      }
+    }
+
+    return res.json({
+      correct: true,
+      pointsAwarded,
+      firstBlood,
+      speedBonus,
+      firstBloodBonus,
+      teamTotalPoints,
+      message: firstBlood ? "Correct — first blood!" : "Correct flag!",
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// TeamChallenge: list submissions for a team (own team / own submissions only)
+app.get("/api/team-challenges/:teamId", requireAuth, async (req, res) => {
+  try {
+    if (req.params.teamId !== subjectKeyFor(req.user)) {
+      return res.status(403).json({ error: "You can only view your own team's submissions." });
+    }
     const challenges = await mongoose
       .model("TeamChallenge")
       .find({ teamId: req.params.teamId })
@@ -227,55 +618,10 @@ app.get("/api/team-challenges/:teamId", async (req, res) => {
   }
 });
 
-// TeamChallenge: submit solution and award points
-app.post("/api/team-challenges/submit", async (req, res) => {
-  try {
-    const { teamId, challengeId, submissionId } = req.body;
-    const teamChallenge = await mongoose
-      .model("TeamChallenge")
-      .findOne({ teamId, challengeId });
-    if (!teamChallenge) {
-      return res.status(404).json({ error: "TeamChallenge not found" });
-    }
-    // Mark as solved
-    teamChallenge.status = "solved";
-    teamChallenge.submissionId = submissionId;
-    teamChallenge.solvedAt = new Date();
-
-    // Determine first blood
-    const alreadySolved = await mongoose
-      .model("TeamChallenge")
-      .countDocuments({ challengeId, status: "solved" });
-    if (alreadySolved === 1) {
-      teamChallenge.firstBlood = true;
-    }
-
-    // Compute points: basePoints + firstBloodBonus + speedBonus
-    const challenge = await mongoose.model("Challenge").findById(challengeId);
-    if (!challenge) return res.status(404).json({ error: "Challenge not found" });
-
-    const timeDiff = new Date() - new Date(challenge.startDate); // ms
-    const hoursSinceStart = timeDiff / (1000 * 60 * 60);
-    const speedMultiplier = challenge.speedBonusMultiplier || 1.0;
-    let speedBonus = 0;
-    if (hoursSinceStart <= 24) speedBonus = Math.round(challenge.basePoints * 0.2); // example 20% early bonus
-    else if (hoursSinceStart <= 48) speedBonus = Math.round(challenge.basePoints * 0.1);
-
-    const firstBloodBonus = teamChallenge.firstBlood ? challenge.firstBloodBonus : 0;
-    const totalPoints = challenge.basePoints + firstBloodBonus + speedBonus;
-
-    teamChallenge.pointsAwarded = totalPoints;
-    await teamChallenge.save();
-
-    res.json({
-      pointsAwarded: totalPoints,
-      firstBlood: teamChallenge.firstBlood,
-      speedBonus,
-      totalPoints,
-    });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+// Deprecated: flagless submission is disabled. Participants submit flags via
+// POST /api/challenges/:challengeId/submit (login required, flag checked server-side).
+app.post("/api/team-challenges/submit", requireAuth, (req, res) => {
+  res.status(410).json({ error: "Use POST /api/challenges/:challengeId/submit with your flag." });
 });
 
 // Start server

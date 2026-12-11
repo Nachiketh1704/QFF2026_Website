@@ -2,19 +2,23 @@ const fs = require("fs");
 const path = require("path");
 const mongoose = require("mongoose");
 
-// Load env from backend/.env, falling back to the repo-root .env
+// Load env from backend/.env and the repo-root .env (backend/.env wins for
+// duplicate keys; dotenv never overrides vars already set in the shell).
+// Either file alone is enough — the usual setup is just the repo-root .env
+// with db_username, db_password and ADMIN_KEY.
 (function loadEnv() {
   const candidates = [
     path.join(__dirname, "..", ".env"),
     path.join(__dirname, "..", "..", ".env"),
   ];
+  let loaded = false;
   for (const file of candidates) {
     if (fs.existsSync(file)) {
       require("dotenv").config({ path: file });
-      return;
+      loaded = true;
     }
   }
-  require("dotenv").config();
+  if (!loaded) require("dotenv").config();
 })();
 
 function getMongoUri() {

@@ -85,6 +85,82 @@ footer .footer-contact{margin-top:14px}footer .footer-contact a{color:#b9bbc0;te
 .odessey-mark{position:absolute;right:-2%;bottom:-14%;font:700 34vw/1 'Syne';color:transparent;-webkit-text-stroke:1px rgba(255,255,255,.12);pointer-events:none;user-select:none}
 @media(max-width:800px){.odessey-page{padding:110px 24px 90px}.odessey-mark{font-size:60vw;right:-8%;bottom:-6%}}
 
+/* Odessey leaderboard */
+.leaderboard{margin-top:64px;max-width:640px}
+.leaderboard-head{display:flex;align-items:center;gap:12px;margin-bottom:20px;color:var(--acid)}
+.leaderboard-head h2{font:600 24px 'Syne';letter-spacing:-.5px;margin:0;color:var(--paper)}
+.leaderboard-note{font-size:14px;line-height:1.6;color:#969ba3;margin:0}
+.leaderboard-list{list-style:none;padding:0;margin:0;border:1px solid var(--line)}
+.leaderboard-row{display:flex;align-items:center;gap:18px;padding:15px 20px;border-bottom:1px solid var(--line);background:#101217}
+.leaderboard-row:last-child{border-bottom:0}
+.leaderboard-row.top{background:#15181d}
+.leaderboard-rank{font:600 15px 'DM Mono';color:#969ba3;min-width:32px}
+.leaderboard-row.top .leaderboard-rank{color:var(--acid)}
+.leaderboard-team{flex:1;font:600 16px 'Syne';color:var(--paper)}
+.leaderboard-team small{display:block;font:400 11px 'DM Mono';letter-spacing:.5px;color:#969ba3;margin-top:4px;text-transform:uppercase}
+.leaderboard-points{font:600 15px 'DM Mono';color:var(--paper)}
+.leaderboard-row.top .leaderboard-points{color:var(--acid)}
+
+/* Odessey points-vs-time graph (sits under the Leaderboard heading, above the team rows) */
+.leaderboard-graph{margin-bottom:28px}
+.points-tooltip{background:#101217;border:1px solid var(--line);padding:12px 14px;min-width:190px}
+.points-tooltip-time{font:600 11px 'DM Mono';letter-spacing:1px;text-transform:uppercase;color:var(--acid);margin:0 0 10px}
+.points-tooltip-row{display:flex;align-items:center;gap:8px;margin:6px 0;font:12px 'DM Mono';color:#cfd3d9}
+.points-tooltip-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.points-tooltip-name{flex:1}
+.points-tooltip-row b{color:var(--paper);font-weight:600}
+
+/* Auth nav state + auth pages */
+.nav-user{display:inline-flex;align-items:center;gap:7px;font:500 11px 'DM Mono';letter-spacing:1px;text-transform:uppercase;color:var(--paper);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-user svg{color:var(--acid);flex:none}
+.nav-logout{background:transparent;cursor:pointer;font:inherit}
+.auth-switch{margin-top:22px}
+.auth-switch a{color:var(--acid);text-decoration:none}
+.auth-switch a:hover{text-decoration:underline}
+
+/* Odessey challenges board */
+.challenges-section{margin-top:64px}
+.challenges-login-actions{margin-top:22px}
+.challenges-team-note{margin-bottom:20px}
+.challenge-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+.challenge-card{border:1px solid var(--line);background:#101217;padding:24px;display:flex;flex-direction:column}
+.challenge-card-top{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.challenge-badge{font:11px 'DM Mono';letter-spacing:1px;text-transform:uppercase;color:var(--acid);border:1px solid var(--acid);padding:4px 9px}
+.challenge-tier{font:11px 'DM Mono';letter-spacing:1px;text-transform:uppercase;color:#969ba3}
+.challenge-points{margin-left:auto;font:600 13px 'DM Mono';color:var(--paper)}
+.challenge-card h3{font:600 20px 'Syne';letter-spacing:-.3px;margin:0 0 12px;color:var(--paper)}
+.challenge-desc{font-size:14px;line-height:1.65;color:#a9acb3;white-space:pre-wrap;margin:0 0 20px;flex:1}
+.challenge-form{display:flex;gap:10px}
+.challenge-form input{flex:1;min-width:0;background:#15181d;border:1px solid var(--line);color:var(--paper);padding:12px 13px;font:13px 'DM Mono';border-radius:0;outline:none}
+.challenge-form input:focus{border-color:var(--acid)}
+.challenge-form input::placeholder{color:#5f646c}
+.challenge-submit{flex:none;padding:12px 16px}
+.challenge-submit:disabled{opacity:.6;cursor:wait}
+.challenge-solved{display:flex;align-items:center;gap:8px;font:600 13px 'DM Mono';color:var(--acid);margin:0}
+.challenge-feedback{font-size:13px;line-height:1.5;margin:14px 0 0}
+.challenge-feedback.success{color:#7ee2a0}
+.challenge-feedback.error{color:#ff9c9c}
+/* Team dashboard */
+.dashboard-shell{max-width:900px}
+.dashboard-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:8px}
+.dashboard-stat{border:1px solid var(--line);background:#101217;padding:18px}
+.dashboard-stat span{display:block;font:11px 'DM Mono';letter-spacing:1px;text-transform:uppercase;color:#969ba3;margin-bottom:10px}
+.dashboard-stat strong{font:600 26px 'Syne';color:var(--paper)}
+.dashboard-section-head{margin-top:48px}
+.dashboard-challenges{border:1px solid var(--line)}
+.dashboard-challenge-row{display:flex;align-items:center;gap:16px;padding:16px 20px;border-bottom:1px solid var(--line);background:#101217}
+.dashboard-challenge-row:last-child{border-bottom:0}
+.dashboard-solved-icon{color:var(--acid);flex:none}
+.dashboard-unsolved-icon{color:#5f646c;flex:none}
+.dashboard-challenge-main{flex:1;min-width:0}
+.dashboard-challenge-main h3{font:600 16px 'Syne';margin:0;color:var(--paper)}
+.dashboard-challenge-main small{display:block;margin-top:4px;font:11px 'DM Mono';letter-spacing:.5px;text-transform:uppercase;color:#969ba3}
+.dashboard-challenge-status{margin:0;text-align:right;font-size:13px;line-height:1.5;color:#969ba3}
+.dashboard-challenge-status b{color:var(--paper)}
+.dashboard-challenge-status.solved{color:#cfd3d9}
+.dashboard-challenge-status.solved small{display:block;font:11px 'DM Mono';color:#969ba3}
+@media(max-width:800px){.challenge-grid{grid-template-columns:1fr}.nav-user{max-width:130px}.dashboard-stats{grid-template-columns:repeat(2,1fr)}.dashboard-challenge-row{align-items:flex-start}}
+
 /* Register page (/register) */
 .register-page{background:var(--ink);color:var(--paper);padding:64px clamp(24px,10vw,160px) 110px;min-height:calc(100vh - 82px)}
 .register-shell{max-width:860px;margin:0 auto}

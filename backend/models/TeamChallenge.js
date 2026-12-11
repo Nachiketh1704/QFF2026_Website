@@ -9,6 +9,11 @@ const teamChallengeSchema = new mongoose.Schema({
   pointsAwarded: { type: Number, default: 0 },
   firstBlood: { type: Boolean, default: false },
   speedBonus: { type: Number, default: 0 },
+  // Who actually submitted the solving flag (an individual participant)
+  solvedByUserId: { type: String, default: null },
+  solvedByName: { type: String, default: null },
+  attempts: { type: Number, default: 0 },
+  lastAttemptAt: { type: Date, default: null },
 }, { timestamps: true });
 
 module.exports = mongoose.model("TeamChallenge", teamChallengeSchema);

@@ -9,6 +9,10 @@ const challengeSchema = new mongoose.Schema({
   firstBloodBonus: { type: Number, default: 0 },
   speedBonusMultiplier: { type: Number, default: 1.0 },
   difficultyLevel: { type: String },
+  category: { type: String, default: "" },
+  // SHA-256 hex of the exact flag/answer string. Never sent to clients
+  // (select: false) and checked server-side on submission.
+  flagHash: { type: String, select: false, default: null },
   status: { type: String, enum: ["draft", "active", "expired"], default: "draft" },
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },

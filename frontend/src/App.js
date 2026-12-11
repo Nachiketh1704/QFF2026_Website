@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, CalendarDays, ChevronDown, Menu, X, MapPin } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, Menu, User, X, MapPin } from "lucide-react";
 import OdesseyPage from "./pages/OdesseyPage";
 import RegisterPage from "./pages/RegisterPage";
+import AuthPage, { storedAuth, clearAuth, USER_KEY } from "./pages/AuthPage";
+import DashboardPage from "./pages/DashboardPage";
 import "./App.css";
+
+const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
 const schedule = [
   {
@@ -79,30 +83,66 @@ const faqs = [["Is there a fee?", "The event is free to attend. Registration is 
 function App() {
   const [openFaq, setOpenFaq] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [user, setUser] = useState(() => (storedAuth() || {}).user || null);
   useEffect(() => {
     document.title = "Qiskit Fall Fest 2026 · Amrita";
   }, []);
+  // Re-validate a stored session against the backend (clears it if expired/invalid)
+  useEffect(() => {
+    const stored = storedAuth();
+    if (!stored) return;
+    (async () => {
+      try {
+        const res = await fetch(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${stored.token}` } });
+        if (res.status === 401) { clearAuth(); setUser(null); return; }
+        if (res.ok) {
+          const data = await res.json();
+          if (data.user) {
+            setUser(data.user);
+            try { localStorage.setItem(USER_KEY, JSON.stringify(data.user)); } catch (_) { /* ignore */ }
+          }
+        }
+      } catch (_) { /* offline: keep the cached user */ }
+    })();
+  }, []);
+  const handleLogout = () => {
+    clearAuth();
+    setUser(null);
+    setMenuOpen(false);
+    window.location.href = window.location.pathname === "/odessey" ? "/odessey" : "/";
+  };
   const go = () => setMenuOpen(false);
   const isOdessey = window.location.pathname === "/odessey";
   const isRegister = window.location.pathname === "/register";
+  const isLogin = window.location.pathname === "/login";
+  const isSignup = window.location.pathname === "/signup";
+  const isDashboard = window.location.pathname === "/team-dashboard";
   return <div className="site-shell">
     <header className="nav-wrap" data-testid="site-navigation">
       <a className="brand" href="/" onClick={go} data-testid="brand-home-link"><img src="/assets/Pictogram/SVG/qiskit_white.svg" alt="Qiskit" data-testid="qiskit-logo" /><span>FALL<br /><b>FEST</b></span></a>
       <button className="menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation" data-testid="mobile-menu-button">{menuOpen ? <X /> : <Menu />}</button>
       <nav className={menuOpen ? "nav-links open" : "nav-links"} data-testid="main-navigation">
         {[['About', '/#about'], ['Schedule', '/#schedule'], ['Speakers', '/#speakers'], ['FAQs', '/#faqs'], ['Odessey', '/odessey']].map(([label, href]) => <a key={label} href={href} onClick={go} data-testid={`nav-${label.toLowerCase()}-link`}>{label}</a>)}
-        <a className="nav-register" href="/register" data-testid="nav-register-link">Register <ArrowUpRight size={15} /></a>
+        {user ? (
+          <>
+            <a href="/team-dashboard" onClick={go} data-testid="nav-dashboard-link">Dashboard</a>
+            <span className="nav-user" data-testid="nav-username" title={user.email}><User size={15} /> {user.name}</span>
+            <button type="button" className="nav-register nav-logout" onClick={handleLogout} data-testid="nav-logout-button">Log out</button>
+          </>
+        ) : (
+          <a href="/login" onClick={go} data-testid="nav-login-link">Login/Signup</a>
+        )}
       </nav>
     </header>
 
-    {isOdessey ? <OdesseyPage /> : isRegister ? <RegisterPage /> : (
+    {isOdessey ? <OdesseyPage user={user} /> : isRegister ? <RegisterPage user={user} /> : isLogin ? <AuthPage mode="login" onAuth={setUser} /> : isSignup ? <AuthPage mode="signup" onAuth={setUser} /> : isDashboard ? <DashboardPage user={user} /> : (
     <main id="top">
       <section className="hero" data-testid="hero-section">
         <div className="hero-copy">
           <p className="eyebrow" data-testid="hero-eyebrow">Qiskit Fall Fest 2026<span>  ///</span><span></span> Amrita Vishwa Vidyapeetham, Amritapuri</p>
           <h1 data-testid="hero-title">Quantum<br /><em>starts here.</em></h1>
           <p className="hero-subtitle" data-testid="hero-subtitle">Celebrating a decade of quantum on the cloud.</p>
-          <div className="hero-actions"><a className="button button-primary" href="/register" data-testid="hero-register-button">Register now <ArrowUpRight size={17} /></a><a className="button button-ghost" href="#event" data-testid="hero-event-button">View event <ArrowUpRight size={17} /></a></div>
+          <div className="hero-actions"><a className="button button-primary" href="/odessey" data-testid="hero-odessey-button">{user ? "Go to Odessey" : "Explore Odessey"} <ArrowUpRight size={17} /></a><a className="button button-ghost" href="#event" data-testid="hero-event-button">View event <ArrowUpRight size={17} /></a></div>
         </div>
         <div className="hero-meta" data-testid="hero-event-meta"><div><CalendarDays size={18} /><span>10th – 12th<br /><b>December 2026</b></span></div><div><MapPin size={18} /><span>Amritapuri<br /><b>Campus, Kerala</b></span></div></div>
         <div className="hero-stamp" data-testid="hero-campus-note">IN-PERSON ONLY<br /><span>AMRITAPURI CAMPUS</span></div>
