@@ -90,7 +90,7 @@ function AuthPage({ mode = "login", onAuth }) {
 
         <form className="register-form" onSubmit={handleSubmit} data-testid="auth-form" noValidate>
           {isSignup && (
-            <div className="register-grid">
+            <div className="register-grid auth-name-grid">
               <label className="register-field register-field-wide">
                 <span>Full name *</span>
                 <input

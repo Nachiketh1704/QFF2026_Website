@@ -279,7 +279,12 @@ app.post("/api/auth/login", async (req, res) => {
     const password = String(req.body?.password || "");
     if (!email || !password) return res.status(400).json({ error: "Email and password are required." });
     const user = await User.findOne({ email });
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    if (!user) return res.status(401).json({ error: "Invalid email or password." });
+    if (!user.passwordHash) {
+      // Registered as a team member by their leader, but no password set yet
+      return res.status(401).json({ error: "This email is registered with a team but has no password yet. Please sign up with the same email to claim your account." });
+    }
+    if (!(await verifyPassword(password, user.passwordHash))) {
       return res.status(401).json({ error: "Invalid email or password." });
     }
     return issueAuth(res, 200, user.toObject(), `Welcome back, ${user.name}.`);
@@ -412,6 +417,8 @@ app.get("/api/team-dashboard", requireAuth, async (req, res) => {
     const team = await Team.findOne({ teamId: req.user.teamId }).lean();
     if (!team) return res.json({ user: me, team: null });
 
+    const isCaptain = req.user.role === "captain" || team.ownerUserId === req.user.sub;
+
     const ranked = await Team.find({ status: "active" }).select("teamId totalPoints createdAt").lean();
     ranked.sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0) || new Date(a.createdAt) - new Date(b.createdAt));
     const rank = ranked.findIndex((t) => t.teamId === team.teamId) + 1;
@@ -459,9 +466,13 @@ app.get("/api/team-dashboard", requireAuth, async (req, res) => {
     const solvedCount = challenges.filter((c) => c.solved).length;
     return res.json({
       user: me,
+      currentUserId: req.user.sub,
+      isCaptain,
+      canRemoveMembers: isCaptain,
       team: {
         teamId: team.teamId,
         name: team.name,
+        ownerUserId: team.ownerUserId || null,
         memberCount: team.memberCount || members.length,
         totalPoints: team.totalPoints || 0,
         createdAt: team.createdAt,
@@ -477,6 +488,67 @@ app.get("/api/team-dashboard", requireAuth, async (req, res) => {
       },
       members,
       challenges,
+    });
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+// Remove a member from the caller's team (captain/owner only).
+// The member's account is kept as a solo participant (team link cleared, so
+// they can claim/login solo, be re-registered elsewhere, and solve solo).
+// Points/solves already credited to the team stay with the team.
+app.delete("/api/team-dashboard/members/:userId", requireAuth, async (req, res) => {
+  try {
+    if (!req.user.teamId) return res.status(403).json({ error: "You are not part of a team." });
+
+    const team = await Team.findOne({ teamId: req.user.teamId });
+    if (!team) return res.status(404).json({ error: "Team not found." });
+
+    const isCaptain = req.user.role === "captain" || team.ownerUserId === req.user.sub;
+    if (!isCaptain) return res.status(403).json({ error: "Only the team captain can remove members." });
+
+    const targetUserId = req.params.userId;
+    if (!targetUserId || targetUserId === req.user.sub) {
+      return res.status(400).json({ error: "The team captain cannot be removed." });
+    }
+
+    const target = await User.findOne({ userId: targetUserId });
+    if (!target || target.teamId !== team.teamId) {
+      return res.status(404).json({ error: "Member not found in your team." });
+    }
+    if (target.role === "captain" || target.userId === team.ownerUserId) {
+      return res.status(400).json({ error: "The team captain cannot be removed." });
+    }
+
+    const removed = { userId: target.userId, name: target.name, email: target.email };
+
+    target.teamId = null;
+    target.registrationId = null;
+    target.role = "user";
+    await target.save();
+
+    // Keep the original registration in sync: drop them from its member list
+    // (otherwise their email would block re-registering with another team).
+    const registration = team.registrationId
+      ? await Registration.findOne({ registrationId: team.registrationId })
+      : await Registration.findOne({ teamId: team.teamId });
+    if (registration) {
+      registration.members = (registration.members || []).filter((m) => m.email !== removed.email);
+      registration.memberCount = 1 + registration.members.length;
+      await registration.save();
+    }
+
+    const memberCount = await User.countDocuments({ teamId: team.teamId });
+    team.memberCount = memberCount;
+    await team.save();
+
+    return res.json({
+      message: `${removed.name} has been removed from team "${team.name}".`,
+      removedUser: removed,
+      teamId: team.teamId,
+      teamName: team.name,
+      memberCount,
     });
   } catch (e) {
     return res.status(500).json({ error: e.message });

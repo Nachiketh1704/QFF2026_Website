@@ -1,29 +1,69 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Flag, Trophy } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Flag, Trash2, Trophy } from "lucide-react";
 import { TOKEN_KEY } from "./AuthPage";
 
-const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+const API_URL = (process.env.REACT_APP_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
 
 function DashboardPage({ user }) {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(false);
+  const [confirmingUserId, setConfirmingUserId] = useState(null);
+  const [removingUserId, setRemovingUserId] = useState(null);
+  const [removeError, setRemoveError] = useState("");
+  const [removeSuccess, setRemoveSuccess] = useState("");
 
   useEffect(() => {
     document.title = "Team Dashboard · Odessey · Qiskit Fall Fest 2026";
     window.scrollTo(0, 0);
   }, []);
 
+  const loadDashboard = useCallback(async () => {
+    let token = null;
+    try { token = localStorage.getItem(TOKEN_KEY); } catch (_) { /* ignore */ }
+    const r = await fetch(`${API_URL}/team-dashboard`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    setData(d);
+    setLoadError(false);
+    return d;
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    let token = null;
-    try { token = localStorage.getItem(TOKEN_KEY); } catch (_) { /* ignore */ }
-    fetch(`${API_URL}/team-dashboard`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => { if (!cancelled) setData(d); })
-      .catch(() => { if (!cancelled) setLoadError(true); });
+    loadDashboard().catch(() => { if (!cancelled) setLoadError(true); });
     return () => { cancelled = true; };
-  }, [user]);
+  }, [user, loadDashboard]);
+
+  const currentUserId = data?.currentUserId || data?.user?.userId || user?.userId || null;
+  const canRemoveMembers = Boolean(
+    data?.canRemoveMembers ??
+    data?.isCaptain ??
+    (data?.user ? data.user.role === "captain" : user?.role === "captain")
+  );
+
+  const handleRemoveMember = async (member) => {
+    setRemovingUserId(member.userId);
+    setRemoveError("");
+    setRemoveSuccess("");
+    try {
+      let token = null;
+      try { token = localStorage.getItem(TOKEN_KEY); } catch (_) { /* ignore */ }
+      const res = await fetch(`${API_URL}/team-dashboard/members/${encodeURIComponent(member.userId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Could not remove member (${res.status}).`);
+      setConfirmingUserId(null);
+      setRemoveSuccess(payload.message || `${member.name} removed from the team.`);
+      await loadDashboard();
+    } catch (err) {
+      setRemoveError(err.message || "Could not remove member. Please try again.");
+    } finally {
+      setRemovingUserId(null);
+    }
+  };
 
   return (
     <main id="top" className="register-page" data-testid="team-dashboard-page">
@@ -115,17 +155,64 @@ function DashboardPage({ user }) {
               <Trophy size={18} />
               <h2>Members</h2>
             </div>
+            {removeSuccess && (
+              <p className="dashboard-remove-success" role="status" data-testid="dashboard-remove-success">{removeSuccess}</p>
+            )}
+            {removeError && (
+              <p className="register-error dashboard-remove-error" role="alert" data-testid="dashboard-remove-error">{removeError}</p>
+            )}
             <ol className="leaderboard-list" data-testid="dashboard-members">
-              {data.members.map((m) => (
+              {data.members.map((m) => {
+                const removable = canRemoveMembers && m.role !== "captain" && m.userId !== currentUserId;
+                return (
                 <li key={m.userId} className="leaderboard-row" data-testid={`dashboard-member-${m.userId}`}>
                   <span className="leaderboard-team">
-                    {m.name}
+                    {m.name}{m.userId === currentUserId ? " (You)" : ""}
                     <small>{m.role} · {m.email}</small>
                   </span>
                   <span className="leaderboard-points">{m.solves} {m.solves === 1 ? "solve" : "solves"} · {m.points} pts</span>
+                  {removable && confirmingUserId !== m.userId && (
+                    <button
+                      type="button"
+                      className="dashboard-remove-button"
+                      onClick={() => { setConfirmingUserId(m.userId); setRemoveError(""); setRemoveSuccess(""); }}
+                      data-testid={`dashboard-remove-member-${m.userId}`}
+                    >
+                      <Trash2 size={14} /> Remove
+                    </button>
+                  )}
+                  {removable && confirmingUserId === m.userId && (
+                    <span className="dashboard-remove-confirm" data-testid={`dashboard-remove-confirm-${m.userId}`}>
+                      <span>Remove {m.name}?</span>
+                      <button
+                        type="button"
+                        className="dashboard-remove-confirm-button"
+                        onClick={() => handleRemoveMember(m)}
+                        disabled={removingUserId === m.userId}
+                        data-testid={`dashboard-remove-confirm-button-${m.userId}`}
+                      >
+                        {removingUserId === m.userId ? "Removing…" : "Confirm"}
+                      </button>
+                      <button
+                        type="button"
+                        className="dashboard-remove-cancel"
+                        onClick={() => setConfirmingUserId(null)}
+                        disabled={removingUserId === m.userId}
+                        data-testid={`dashboard-remove-cancel-${m.userId}`}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  )}
                 </li>
-              ))}
+                );
+              })}
             </ol>
+            {canRemoveMembers && (
+              <p className="leaderboard-note dashboard-remove-note">
+                As captain, you can remove a member — they become a solo participant. Points already earned for the team stay with the team.
+              </p>
+            )}
 
             <div className="leaderboard-head dashboard-section-head">
               <Flag size={18} />
