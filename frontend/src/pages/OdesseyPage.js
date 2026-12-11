@@ -12,7 +12,7 @@ import {
   YAxis,
 } from "recharts";
 
-const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+const API_URL = (process.env.REACT_APP_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
 
 // Rank 1 uses the site accent; the rest stay clearly distinct on the dark theme.
 const SERIES_COLOURS = [

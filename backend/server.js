@@ -7,6 +7,12 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+// Tolerate duplicate slashes in paths (e.g. REACT_APP_API_URL with a trailing
+// slash producing //auth/signup) by collapsing them before routing.
+app.use((req, res, next) => {
+  if (req.url.includes("//")) req.url = req.url.replace(/\/{2,}/g, "/");
+  next();
+});
 
 // Register models with mongoose so they are loaded
 const User = require("./models/User");
