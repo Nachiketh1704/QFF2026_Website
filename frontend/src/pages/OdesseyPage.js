@@ -146,6 +146,7 @@ function ChallengesBoard({ user, onSolved }) {
   const [flags, setFlags] = useState({});
   const [feedback, setFeedback] = useState({});
   const [submittingId, setSubmittingId] = useState(null);
+  const [filesByChallenge, setFilesByChallenge] = useState({});
 
   const authHeaders = () => {
     let token = null;
@@ -168,6 +169,59 @@ function ChallengesBoard({ user, onSolved }) {
   useEffect(() => {
     if (user) load();
   }, [user, load]);
+
+  // Attachment lists for the open challenges (server only lists them while
+  // a challenge is open; answer files are never included).
+  useEffect(() => {
+    if (!challenges || !challenges.length) return;
+    let cancelled = false;
+    (async () => {
+      const entries = await Promise.all(
+        challenges.map(async (c) => {
+          try {
+            const res = await fetch(`${API_URL}/challenges/${c.id}/files`, { headers: authHeaders() });
+            if (!res.ok) return null;
+            const data = await res.json();
+            return [c.id, Array.isArray(data.files) ? data.files : []];
+          } catch (_) {
+            return null;
+          }
+        })
+      );
+      if (cancelled) return;
+      const map = {};
+      for (const e of entries) if (e) map[e[0]] = e[1];
+      setFilesByChallenge(map);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challenges]);
+
+  // Files need the auth header, so fetch as a blob instead of a plain link.
+  const downloadFile = async (challenge, fileName) => {
+    try {
+      const res = await fetch(`${API_URL}/challenges/${challenge.id}/files/${encodeURIComponent(fileName)}`, {
+        headers: authHeaders(),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (_) {
+      setFeedback((f) => ({
+        ...f,
+        [challenge.id]: { type: "error", text: "Could not download that file. Please try again." },
+      }));
+    }
+  };
 
   const handleSubmit = async (e, challenge) => {
     e.preventDefault();
@@ -262,6 +316,22 @@ function ChallengesBoard({ user, onSolved }) {
                     </div>
                     <h3>{c.title}</h3>
                     <p className="challenge-desc">{c.description}</p>
+                    {filesByChallenge[c.id] && filesByChallenge[c.id].length > 0 && (
+                      <div className="challenge-files" data-testid={`challenge-files-${c.challengeId}`}>
+                        <span className="challenge-files-label">Files:</span>
+                        {filesByChallenge[c.id].map((f) => (
+                          <button
+                            key={f.name}
+                            type="button"
+                            className="challenge-file-link"
+                            onClick={() => downloadFile(c, f.name)}
+                            data-testid={`challenge-file-${c.challengeId}-${f.name}`}
+                          >
+                            {f.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {c.solved ? (
                       <p className="challenge-solved" data-testid={`challenge-solved-${c.challengeId}`}>
                         <CheckCircle2 size={16} /> Solved · +{c.pointsAwarded} pts
@@ -307,6 +377,7 @@ function OdesseyPage({ user }) {
   const [loadError, setLoadError] = useState(false);
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState(false);
+  const [boardMeta, setBoardMeta] = useState({ frozen: false, freezeAt: null });
 
   useEffect(() => {
     document.title = "Odessey · Qiskit Fall Fest 2026";
@@ -316,7 +387,11 @@ function OdesseyPage({ user }) {
   const reloadBoard = useCallback(() => {
     fetch(`${API_URL}/leaderboard`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data) => { setEntries(Array.isArray(data.leaderboard) ? data.leaderboard : []); setLoadError(false); })
+      .then((data) => {
+        setEntries(Array.isArray(data.leaderboard) ? data.leaderboard : []);
+        setBoardMeta({ frozen: Boolean(data.frozen), freezeAt: data.freezeAt || null });
+        setLoadError(false);
+      })
       .catch(() => setLoadError(true));
     fetch(`${API_URL}/leaderboard/history?limit=10`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
@@ -367,6 +442,15 @@ function OdesseyPage({ user }) {
             <Trophy size={18} />
             <h2 data-testid="leaderboard-heading">Leaderboard</h2>
           </div>
+          {boardMeta.freezeAt && (
+            <p className="leaderboard-note leaderboard-freeze-note" data-testid={boardMeta.frozen ? "leaderboard-frozen-note" : "leaderboard-freeze-scheduled-note"}>
+              {boardMeta.frozen ? (
+                <>Standings frozen at <b>{new Date(boardMeta.freezeAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</b> — keep solving! Final results will be revealed when Odessey closes.</>
+              ) : (
+                <>The leaderboard freezes at <b>{new Date(boardMeta.freezeAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</b> — solves after that still count toward the final standings revealed at close.</>
+              )}
+            </p>
+          )}
           <div className="leaderboard-graph" data-testid="points-graph" aria-label="Score progression graph">
             {history === null && !historyError && (
               <p className="leaderboard-note" data-testid="points-graph-loading">Loading score history…</p>

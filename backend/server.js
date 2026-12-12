@@ -2,6 +2,8 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const connectDB = require("./config/db");
 const app = express();
 
@@ -303,6 +305,60 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
   }
 });
 
+// Leaderboard freeze: from LEADERBOARD_FREEZE_AT (ISO timestamp) onwards the
+// PUBLIC standings (leaderboard, history graph, dashboard rank) show the
+// snapshot as of that moment. Submissions keep scoring as normal — teams
+// still see their own live total on their dashboard — so the final reveal
+// at close reflects everything solved after the freeze.
+const LEADERBOARD_FREEZE_AT = process.env.LEADERBOARD_FREEZE_AT ? new Date(process.env.LEADERBOARD_FREEZE_AT) : null;
+const freezeTime = () =>
+  LEADERBOARD_FREEZE_AT && !Number.isNaN(LEADERBOARD_FREEZE_AT.getTime()) ? LEADERBOARD_FREEZE_AT : null;
+const frozenCutoff = () => {
+  const t = freezeTime();
+  return t && Date.now() >= t.getTime() ? t : null;
+};
+async function pointsByTeamAsOf(cutoff) {
+  const rows = await ScoreEvent.aggregate([
+    { $match: { occurredAt: { $lte: cutoff } } },
+    { $group: { _id: "$teamId", points: { $sum: "$deltaPoints" } } },
+  ]);
+  return new Map(rows.map((r) => [r._id, r.points]));
+}
+async function solvesByTeamAsOf(cutoff) {
+  const rows = await mongoose.model("TeamChallenge").aggregate([
+    { $match: { status: "solved", solvedAt: { $lte: cutoff } } },
+    { $group: { _id: "$teamId", count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((r) => [r._id, r.count]));
+}
+
+// Challenge opening: a challenge may be listed/submitted only once the
+// competition is open. Seeding a challenge (even as "active") must never by
+// itself open it — the seed script used to set startDate = seed time, so
+// prep-seeding made challenges visible+solveable before the announcement.
+// Gates, all fail-closed (missing/invalid dates = not open):
+//   1. CHALLENGES_OPEN_AT (optional global kickoff, ISO timestamp), and
+//   2. the challenge's own startDate/endDate window.
+// Listings also filter on startDate <= now in the query (which additionally
+// excludes docs with no startDate), so future waves never leak early.
+const CHALLENGES_OPEN_AT = process.env.CHALLENGES_OPEN_AT ? new Date(process.env.CHALLENGES_OPEN_AT) : null;
+const challengesOpenTime = () =>
+  CHALLENGES_OPEN_AT && !Number.isNaN(CHALLENGES_OPEN_AT.getTime()) ? CHALLENGES_OPEN_AT : null;
+const competitionOpen = (now = new Date()) => {
+  const t = challengesOpenTime();
+  return !t || now >= t;
+};
+const challengeWindow = (challenge, now = new Date()) => {
+  if (!competitionOpen(now)) return "not-open";
+  const start = challenge.startDate ? new Date(challenge.startDate) : null;
+  if (!start || Number.isNaN(start.getTime()) || now < start) return "not-open";
+  const end = challenge.endDate ? new Date(challenge.endDate) : null;
+  if (!end || Number.isNaN(end.getTime()) || now > end) return "ended";
+  return "open";
+};
+const openChallengesFilter = (now = new Date()) =>
+  competitionOpen(now) ? { status: "active", startDate: { $lte: now } } : { _id: { $exists: false } };
+
 // Leaderboard: teams ranked by total points (earliest reached wins ties are
 // broken by registration order here; solve-time tie-break added with scoring)
 app.get("/api/leaderboard", async (req, res) => {
@@ -319,20 +375,29 @@ app.get("/api/leaderboard", async (req, res) => {
       ]);
     const solvesByTeam = new Map(solvedCounts.map((s) => [s.teamId, s.count]));
 
+    const cutoff = frozenCutoff();
+    const frozenPoints = cutoff ? await pointsByTeamAsOf(cutoff) : null;
+    const frozenSolves = cutoff ? await solvesByTeamAsOf(cutoff) : null;
+
     const entries = teams
       .map((t) => ({
         rank: 0,
         teamId: t.teamId,
         teamName: t.name,
         memberCount: t.memberCount || 1,
-        points: t.totalPoints || 0,
-        solves: solvesByTeam.get(t.teamId) || 0,
+        points: cutoff ? frozenPoints.get(t.teamId) || 0 : t.totalPoints || 0,
+        solves: cutoff ? frozenSolves.get(t.teamId) || 0 : solvesByTeam.get(t.teamId) || 0,
         registeredAt: t.createdAt,
       }))
       .sort((a, b) => b.points - a.points || new Date(a.registeredAt) - new Date(b.registeredAt))
       .map((e, i) => ({ ...e, rank: i + 1 }));
 
-    res.json({ count: entries.length, leaderboard: entries });
+    res.json({
+      count: entries.length,
+      frozen: Boolean(cutoff),
+      freezeAt: freezeTime() ? freezeTime().toISOString() : null,
+      leaderboard: entries,
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -350,17 +415,19 @@ app.get("/api/leaderboard/history", async (req, res) => {
     const teams = await Team.find({ status: "active" })
       .select("teamId name memberCount totalPoints createdAt")
       .lean();
+    const cutoff = frozenCutoff();
+    const frozenPoints = cutoff ? await pointsByTeamAsOf(cutoff) : null;
     const ranked = teams
       .map((t) => ({
         teamId: t.teamId,
         teamName: t.name,
-        points: t.totalPoints || 0,
+        points: cutoff ? frozenPoints.get(t.teamId) || 0 : t.totalPoints || 0,
         registeredAt: t.createdAt,
       }))
       .sort((a, b) => b.points - a.points || new Date(a.registeredAt) - new Date(b.registeredAt))
       .map((e, i) => ({ ...e, rank: i + 1 }));
 
-    const events = await ScoreEvent.find({})
+    const events = await ScoreEvent.find(cutoff ? { occurredAt: { $lte: cutoff } } : {})
       .select("teamId teamName deltaPoints totalPoints occurredAt")
       .sort({ occurredAt: 1 })
       .lean();
@@ -388,6 +455,8 @@ app.get("/api/leaderboard/history", async (req, res) => {
     const allTimes = series.flatMap((s) => s.events.map((e) => new Date(e.occurredAt).getTime()));
     res.json({
       count: series.length,
+      frozen: Boolean(cutoff),
+      freezeAt: freezeTime() ? freezeTime().toISOString() : null,
       minTime: allTimes.length ? new Date(Math.min(...allTimes)).toISOString() : null,
       maxTime: allTimes.length ? new Date(Math.max(...allTimes)).toISOString() : null,
       teams: series.map((s) => ({
@@ -419,8 +488,13 @@ app.get("/api/team-dashboard", requireAuth, async (req, res) => {
 
     const isCaptain = req.user.role === "captain" || team.ownerUserId === req.user.sub;
 
+    // Rank follows the public (possibly frozen) board; the team's own
+    // totalPoints in stats below stays live.
+    const cutoff = frozenCutoff();
+    const frozenPoints = cutoff ? await pointsByTeamAsOf(cutoff) : null;
     const ranked = await Team.find({ status: "active" }).select("teamId totalPoints createdAt").lean();
-    ranked.sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0) || new Date(a.createdAt) - new Date(b.createdAt));
+    const effectivePoints = (t) => (cutoff ? frozenPoints.get(t.teamId) || 0 : t.totalPoints || 0);
+    ranked.sort((a, b) => effectivePoints(b) - effectivePoints(a) || new Date(a.createdAt) - new Date(b.createdAt));
     const rank = ranked.findIndex((t) => t.teamId === team.teamId) + 1;
 
     const memberDocs = await User.find({ teamId: team.teamId }).lean();
@@ -445,7 +519,7 @@ app.get("/api/team-dashboard", requireAuth, async (req, res) => {
       }))
       .sort((a, b) => (a.role === "captain" ? -1 : b.role === "captain" ? 1 : a.name.localeCompare(b.name)));
 
-    const challengeDocs = await mongoose.model("Challenge").find({ status: "active" }).sort({ basePoints: 1 }).lean();
+    const challengeDocs = await mongoose.model("Challenge").find(openChallengesFilter()).sort({ basePoints: 1 }).lean();
     const challenges = challengeDocs.map((c) => {
       const tc = tcByChallenge.get(String(c._id));
       return {
@@ -469,6 +543,8 @@ app.get("/api/team-dashboard", requireAuth, async (req, res) => {
       currentUserId: req.user.sub,
       isCaptain,
       canRemoveMembers: isCaptain,
+      leaderboardFrozen: Boolean(cutoff),
+      freezeAt: freezeTime() ? freezeTime().toISOString() : null,
       team: {
         teamId: team.teamId,
         name: team.name,
@@ -555,12 +631,59 @@ app.delete("/api/team-dashboard/members/:userId", requireAuth, async (req, res) 
   }
 });
 
-// Challenges (participants only: login required to view and submit)
+// Release a wave of challenges (organizers only: x-admin-key == ADMIN_KEY).
+// Body: { "wave": 2 } activates every draft challenge in that wave
+// (Wave 1 = Bronze, Wave 2 = Silver, Wave 3 = the three Golds).
+// Activating only flips status to "active": a challenge still becomes
+// listable/submittable only inside its startDate..endDate window (and after
+// CHALLENGES_OPEN_AT, if set), so activating early cannot open it early.
+const WAVE3_TITLES = new Set(["Quantum Ghost", "Schrödinger's Box", "Mishear"]);
+const waveOfChallenge = (c) => (WAVE3_TITLES.has(c.title) ? 3 : c.tier === "Silver" ? 2 : 1);
+app.post("/api/admin/challenges/activate", async (req, res) => {
+  try {
+    if (!process.env.ADMIN_KEY) {
+      return res.status(503).json({ error: "ADMIN_KEY is not configured on the server." });
+    }
+    if (req.get("x-admin-key") !== process.env.ADMIN_KEY) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    const wave = parseInt(req.body?.wave, 10);
+    if (![1, 2, 3].includes(wave)) {
+      return res.status(400).json({ error: "Provide { wave: 1 | 2 | 3 }." });
+    }
+    const Challenge = mongoose.model("Challenge");
+    const drafts = await Challenge.find({ status: "draft" }).select("challengeId title tier").lean();
+    const targets = drafts.filter((c) => waveOfChallenge(c) === wave);
+    if (targets.length) {
+      await Challenge.updateMany({ _id: { $in: targets.map((t) => t._id) } }, { $set: { status: "active" } });
+    }
+    return res.json({
+      wave,
+      activatedCount: targets.length,
+      activated: targets.map((t) => t.title),
+    });
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+// Challenges (participants only: login required to view and submit).
+// Only challenges inside their open window are listed — an "active"
+// challenge whose startDate is still in the future (or before the global
+// CHALLENGES_OPEN_AT kickoff) stays hidden until its wave actually opens.
 const subjectKeyFor = (user) => user.teamId || `USER:${user.sub}`;
+
+// Resolve an "active" challenge by Mongo _id (24-hex) or by slug challengeId.
+const findActiveChallenge = (param) => {
+  const query = { status: "active" };
+  if (/^[a-f\d]{24}$/i.test(param)) query.$or = [{ _id: param }, { challengeId: param }];
+  else query.challengeId = param;
+  return mongoose.model("Challenge").findOne(query).select("+flagHash");
+};
 
 app.get("/api/challenges", requireAuth, async (req, res) => {
   try {
-    const challenges = await mongoose.model("Challenge").find({ status: "active" }).sort({ basePoints: 1 }).lean();
+    const challenges = await mongoose.model("Challenge").find(openChallengesFilter()).sort({ basePoints: 1 }).lean();
     const solved = await mongoose
       .model("TeamChallenge")
       .find({ teamId: subjectKeyFor(req.user), status: "solved" })
@@ -568,6 +691,7 @@ app.get("/api/challenges", requireAuth, async (req, res) => {
     const solvedByChallenge = new Map(solved.map((tc) => [String(tc.challengeId), tc]));
     res.json({
       count: challenges.length,
+      opensAt: challengesOpenTime() ? challengesOpenTime().toISOString() : null,
       challenges: challenges.map((c) => {
         const tc = solvedByChallenge.get(String(c._id));
         return {
@@ -590,22 +714,128 @@ app.get("/api/challenges", requireAuth, async (req, res) => {
   }
 });
 
+// Participant challenge files (attachments named in descriptions, e.g.
+// garden.qasm, alice.csv, quantum_ghost.zip). Login required, and only for
+// challenges inside their open window — a closed/draft/future challenge's
+// files stay inaccessible. The same folders also hold answer material
+// (flag.txt, correct_submission.json, ...): those names are blocklisted and
+// never served. Filenames must be plain basenames confined to the
+// challenge's own folder (no traversal).
+const CHALLENGES_DIR = path.join(__dirname, "..", "challenges");
+const BLOCKED_FILE_NAMES = new Set(["flag.txt", "falg.txt", "flags.txt", "correct_submission.json"]);
+const isBlockedFileName = (name) => BLOCKED_FILE_NAMES.has(name.toLowerCase()) || /^flag/i.test(name);
+const slugifyFolder = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function challengeFolder(challengeId) {
+  let dirs;
+  try {
+    dirs = fs.readdirSync(CHALLENGES_DIR, { withFileTypes: true });
+  } catch (_) {
+    return null;
+  }
+  const dir = dirs.find((d) => d.isDirectory() && slugifyFolder(d.name) === challengeId);
+  return dir ? path.join(CHALLENGES_DIR, dir.name) : null;
+}
+
+function participantFiles(folder) {
+  let entries;
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true });
+  } catch (_) {
+    return [];
+  }
+  return entries
+    .filter((e) => e.isFile() && !isBlockedFileName(e.name))
+    .map((e) => {
+      let size = 0;
+      try {
+        size = fs.statSync(path.join(folder, e.name)).size;
+      } catch (_) {
+        size = 0;
+      }
+      return { name: e.name, size };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Shared gate for the file endpoints. Sends the error response and returns
+// null when the challenge is not (yet) downloadable. Files of an ended
+// challenge stay downloadable (they were public while it was open; flag
+// submission remains closed) — answer files are blocklisted regardless.
+async function loadDownloadableChallenge(req, res) {
+  const now = new Date();
+  if (!competitionOpen(now)) {
+    res.status(403).json({ error: "Challenges have not opened yet." });
+    return null;
+  }
+  const challenge = await findActiveChallenge(req.params.challengeId);
+  if (!challenge) {
+    res.status(404).json({ error: "Challenge not found." });
+    return null;
+  }
+  if (challengeWindow(challenge, now) === "not-open") {
+    res.status(403).json({ error: "This challenge has not opened yet." });
+    return null;
+  }
+  return challenge;
+}
+
+app.get("/api/challenges/:challengeId/files", requireAuth, async (req, res) => {
+  try {
+    const challenge = await loadDownloadableChallenge(req, res);
+    if (!challenge) return;
+    const folder = challengeFolder(challenge.challengeId);
+    res.json({ challengeId: challenge.challengeId, files: folder ? participantFiles(folder) : [] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get("/api/challenges/:challengeId/files/:filename", requireAuth, async (req, res) => {
+  try {
+    const challenge = await loadDownloadableChallenge(req, res);
+    if (!challenge) return;
+    const raw = String(req.params.filename || "");
+    const base = path.basename(raw);
+    const folder = challengeFolder(challenge.challengeId);
+    // Plain basename only (no separators/traversal), not blocklisted, and
+    // present in the folder's participant-file allowlist.
+    if (!folder || !base || base !== raw || isBlockedFileName(base)) {
+      return res.status(404).json({ error: "File not found." });
+    }
+    if (!participantFiles(folder).some((f) => f.name === base)) {
+      return res.status(404).json({ error: "File not found." });
+    }
+    const full = path.resolve(folder, base);
+    if (!full.startsWith(path.resolve(folder) + path.sep)) {
+      return res.status(404).json({ error: "File not found." });
+    }
+    return res.download(full, base);
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
+});
+
 // Submit a flag for a challenge. Points go to the participant's team when
 // they belong to one (captain/member via team registration); solo accounts
 // are tracked individually until they are part of a team.
 app.post("/api/challenges/:challengeId/submit", requireAuth, async (req, res) => {
   try {
-    const param = req.params.challengeId;
-    const query = { status: "active" };
-    if (/^[a-f\d]{24}$/i.test(param)) query.$or = [{ _id: param }, { challengeId: param }];
-    else query.challengeId = param;
-    const challenge = await mongoose.model("Challenge").findOne(query).select("+flagHash");
+    const now = new Date();
+    // Global kickoff gate first: before CHALLENGES_OPEN_AT nothing is
+    // submittable, whatever a challenge's own status/startDate say.
+    if (!competitionOpen(now)) return res.status(403).json({ error: "Challenges have not opened yet." });
+
+    const challenge = await findActiveChallenge(req.params.challengeId);
     if (!challenge) return res.status(404).json({ error: "Challenge not found." });
     if (!challenge.flagHash) return res.status(503).json({ error: "This challenge is not configured yet." });
 
-    const now = new Date();
-    if (challenge.startDate && now < new Date(challenge.startDate)) return res.status(403).json({ error: "This challenge has not opened yet." });
-    if (challenge.endDate && now > new Date(challenge.endDate)) return res.status(403).json({ error: "This challenge has ended." });
+    // Fail-closed window check: missing/invalid startDate = not open yet,
+    // missing/invalid endDate = treated as ended (previously both were
+    // silently skipped by truthiness checks, i.e. fail-open).
+    const window = challengeWindow(challenge, now);
+    if (window === "not-open") return res.status(403).json({ error: "This challenge has not opened yet." });
+    if (window === "ended") return res.status(403).json({ error: "This challenge has ended." });
 
     const flag = String(req.body?.flag || req.body?.answer || "").trim();
     if (!flag) return res.status(400).json({ error: "Enter a flag to submit." });
