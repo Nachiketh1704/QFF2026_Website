@@ -11,6 +11,8 @@ function DashboardPage({ user }) {
   const [removingUserId, setRemovingUserId] = useState(null);
   const [removeError, setRemoveError] = useState("");
   const [removeSuccess, setRemoveSuccess] = useState("");
+  const [filesByChallenge, setFilesByChallenge] = useState({});
+  const [fileError, setFileError] = useState("");
 
   useEffect(() => {
     document.title = "Team Dashboard · Odessey · Qiskit Fall Fest 2026";
@@ -34,6 +36,63 @@ function DashboardPage({ user }) {
     loadDashboard().catch(() => { if (!cancelled) setLoadError(true); });
     return () => { cancelled = true; };
   }, [user, loadDashboard]);
+
+  const authHeaders = () => {
+    let token = null;
+    try { token = localStorage.getItem(TOKEN_KEY); } catch (_) { /* ignore */ }
+    return { ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  };
+
+  // Attachment lists for the open challenges (server only lists them while
+  // a challenge is open; answer files are never included).
+  const dashboardChallenges = data?.challenges || [];
+  useEffect(() => {
+    if (!dashboardChallenges.length) return;
+    let cancelled = false;
+    (async () => {
+      const entries = await Promise.all(
+        dashboardChallenges.map(async (c) => {
+          try {
+            const res = await fetch(`${API_URL}/challenges/${c.id}/files`, { headers: authHeaders() });
+            if (!res.ok) return null;
+            const d = await res.json();
+            return [c.id, Array.isArray(d.files) ? d.files : []];
+          } catch (_) {
+            return null;
+          }
+        })
+      );
+      if (cancelled) return;
+      const map = {};
+      for (const e of entries) if (e) map[e[0]] = e[1];
+      setFilesByChallenge(map);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [data]);
+
+  // Files need the auth header, so fetch as a blob instead of a plain link.
+  const downloadFile = async (challenge, fileName) => {
+    setFileError("");
+    try {
+      const res = await fetch(`${API_URL}/challenges/${challenge.id}/files/${encodeURIComponent(fileName)}`, {
+        headers: authHeaders(),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (_) {
+      setFileError("Could not download that file. Please try again.");
+    }
+  };
 
   const currentUserId = data?.currentUserId || data?.user?.userId || user?.userId || null;
   const canRemoveMembers = Boolean(
@@ -223,6 +282,11 @@ function DashboardPage({ user }) {
                 No challenges are open yet.
               </p>
             )}
+            {fileError && (
+              <p className="leaderboard-note" role="alert" data-testid="dashboard-file-error">
+                {fileError}
+              </p>
+            )}
             <div className="dashboard-challenges" data-testid="dashboard-challenges">
               {data.challenges.map((c) => (
                 <article key={c.id} className="dashboard-challenge-row" data-testid={`dashboard-challenge-${c.challengeId}`}>
@@ -235,6 +299,22 @@ function DashboardPage({ user }) {
                       {c.category || c.tier} · {c.basePoints} pts
                       {c.firstBlood ? " · First blood" : ""}
                     </small>
+                    {filesByChallenge[c.id] && filesByChallenge[c.id].length > 0 && (
+                      <div className="challenge-files" data-testid={`dashboard-challenge-files-${c.challengeId}`}>
+                        <span className="challenge-files-label">Files:</span>
+                        {filesByChallenge[c.id].map((f) => (
+                          <button
+                            key={f.name}
+                            type="button"
+                            className="challenge-file-link"
+                            onClick={() => downloadFile(c, f.name)}
+                            data-testid={`dashboard-challenge-file-${c.challengeId}-${f.name}`}
+                          >
+                            {f.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   {c.solved ? (
                     <p className="dashboard-challenge-status solved">

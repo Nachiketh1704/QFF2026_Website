@@ -196,7 +196,6 @@ function ChallengesBoard({ user, onSolved }) {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [challenges]);
 
   // Files need the auth header, so fetch as a blob instead of a plain link.
