@@ -702,7 +702,7 @@ app.get("/api/challenges", requireAuth, async (req, res) => {
           category: c.category || "",
           tier: c.tier,
           basePoints: c.basePoints,
-          firstBloodBonus: c.firstBloodBonus || 0,
+          firstBloodBonus: 0,
           solved: Boolean(tc),
           pointsAwarded: tc ? tc.pointsAwarded : 0,
           solvedAt: tc ? tc.solvedAt : null,
@@ -865,7 +865,7 @@ app.post("/api/challenges/:challengeId/submit", requireAuth, async (req, res) =>
     const firstBlood = (await TeamChallenge.countDocuments({ challengeId: challengeKey, status: "solved" })) === 0;
     const hoursSinceStart = challenge.startDate ? (now - new Date(challenge.startDate)) / 3600000 : 999;
     const speedBonus = hoursSinceStart <= 24 ? Math.round(challenge.basePoints * 0.2) : hoursSinceStart <= 48 ? Math.round(challenge.basePoints * 0.1) : 0;
-    const firstBloodBonus = firstBlood ? challenge.firstBloodBonus || 0 : 0;
+    const firstBloodBonus = 0;
     const pointsAwarded = challenge.basePoints + firstBloodBonus + speedBonus;
 
     tc.status = "solved";
@@ -889,7 +889,7 @@ app.post("/api/challenges/:challengeId/submit", requireAuth, async (req, res) =>
           teamName: team.name,
           deltaPoints: pointsAwarded,
           totalPoints: teamTotalPoints,
-          reason: firstBlood ? "first-blood-bonus" : "solve",
+          reason: "solve",
           challengeId: challengeKey,
           occurredAt: now,
         });
